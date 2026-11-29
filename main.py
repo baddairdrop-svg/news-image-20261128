@@ -296,17 +296,24 @@ def painterly(cv, x, y, w, h, seed):
         nonlocal state
         state = (state * 1103515245 + 12345) & 0x7FFFFFFF
         return state
-    for _ in range(int(w * h * 0.38)):
-        px = x0 + rnd() % max(1, x1 - x0 - 14)
-        py = y0 + rnd() % max(1, y1 - y0 - 2)
-        ln = 8 + rnd() % 9
+    for _ in range(int(w * h * 0.42)):
+        px = x0 + rnd() % max(1, x1 - x0 - 16)
+        py = y0 + rnd() % max(1, y1 - y0 - 3)
+        ln = 8 + rnd() % 10
         i = (py * cv.w + px) * 3
         r, g, b = cv.px[i], cv.px[i + 1], cv.px[i + 2]
         dl = (rnd() % 17) - 8
-        col = (min(255, max(0, r + dl)), min(255, max(0, g + dl)),
-               min(255, max(0, b + dl)))
+        # organic curved stroke with a light top edge and a shaded
+        # underside, so flat areas gain painted volume (oil/gouache feel)
+        arc = (rnd() % 3) - 1
+        lite = (min(255, max(0, r + dl + 9)), min(255, max(0, g + dl + 8)),
+                min(255, max(0, b + dl + 6)))
+        dark = (min(255, max(0, r + dl - 9)), min(255, max(0, g + dl - 8)),
+                min(255, max(0, b + dl - 6)))
         for k in range(ln):
-            cv.blend(px + k, py, col, 30)
+            yy = py + arc * (k * k // max(1, ln * 2))
+            cv.blend(px + k, yy, lite, 30)
+            cv.blend(px + k, yy + 1, dark, 18)
     # natural warm light from top-left, cool shade at the base
     for j in range(max(1, (y1 - y0) // 3)):
         a = 24 - j * 24 // max(1, (y1 - y0) // 3)
@@ -500,6 +507,17 @@ def scene_taiwan(cv, x, y, w, h):
         cv.rect(S(px2), S(y + h * 0.62), S(w * 0.055), S(h * 0.14), pc)
         cv.rect(S(px2 + 2), S(y + h * 0.64), S(w * 0.04), S(h * 0.03),
                 (255, 255, 255))
+    # street perspective and soft shadows under the booths and queue
+    cv.poly([(S(x + w * 0.30), S(y + h * 0.86)), (S(x + w * 0.62),
+             S(y + h * 0.86)), (S(x + w * 0.72), S(y + h)),
+             (S(x + w * 0.22), S(y + h))], (128, 128, 136))
+    for k in range(3):
+        cv.line(S(x + w * (0.42 + k * 0.05)), S(y + h * 0.88),
+                S(x + w * (0.42 + k * 0.05)), S(y + h * 0.94),
+                (240, 240, 235), S(1.6))
+    for k in range(4):
+        cv.ellipse(S(x + w * (0.815 + k * 0.045)), S(y + h * 0.925),
+                   S(6), S(1.8), (70, 76, 92))
 
 def scene_kunar(cv, x, y, w, h):
     scene_frame(cv, x, y, w, h, (235, 210, 170), (250, 240, 215))
@@ -577,6 +595,15 @@ def scene_kunar(cv, x, y, w, h):
               (245, 245, 245))
     cv.circle(S(sx2 + w * 0.145), S(sy2 - h * 0.055), S(2.6),
               (245, 245, 245))
+    # distant mountain ridge behind the school (drawn at the top edge)
+    cv.poly([(S(x), S(y + h * 0.30)), (S(x + w * 0.18), S(y + h * 0.12)),
+             (S(x + w * 0.36), S(y + h * 0.30))], (150, 142, 128))
+    cv.poly([(S(x + w * 0.30), S(y + h * 0.30)),
+             (S(x + w * 0.52), S(y + h * 0.10)),
+             (S(x + w * 0.72), S(y + h * 0.30))], (140, 132, 120))
+    cv.poly([(S(x + w * 0.66), S(y + h * 0.30)),
+             (S(x + w * 0.84), S(y + h * 0.16)),
+             (S(x + w), S(y + h * 0.30))], (150, 142, 128))
     # cracked school wall, dust haze and a second rescue vehicle
     for k in range(4):
         cx2 = x + w * (0.30 + k * 0.05)
@@ -658,6 +685,14 @@ def scene_drones(cv, x, y, w, h):
         px3 = 0.05 + (i * 0.061) % 0.92
         py3 = 0.30 + (i * 0.037) % 0.30
         drone(cv, x + w * px3, y + h * py3, 2.6, (10, 12, 20))
+    # distant taller towers in a lighter haze tone (atmospheric depth)
+    for k in range(5):
+        tx5 = x + w * (0.08 + k * 0.20)
+        cv.rect(S(tx5), S(y + h * 0.42), S(w * 0.07), S(h * 0.58),
+                (44, 56, 96))
+        for wy in range(5):
+            cv.rect(S(tx5 + 3), S(y + h * (0.46 + wy * 0.10)), S(2.4),
+                    S(3), (255, 220, 130))
     # drone light trails and a distant second skyline glow
     for k in range(6):
         tx2 = x + w * (0.10 + k * 0.15)
