@@ -284,6 +284,50 @@ def S(v):
 def scene_frame(cv, x, y, w, h, sky_top, sky_bot):
     cv.vgrad(S(x), S(y), S(w), S(h), sky_top, sky_bot)
 
+def painterly(cv, x, y, w, h, seed):
+    # Clean, sharp cinematic painterly finish (own technique): sparse,
+    # smooth, controlled brush strokes that only soften large colour
+    # areas, natural warm light from top-left, a cool grounded base and
+    # a very gentle vignette. Object detail underneath stays crisp.
+    x0, y0 = int(S(x)), int(S(y))
+    x1, y1 = int(S(x + w)), int(S(y + h))
+    state = (seed * 2654435761 + 97) & 0x7FFFFFFF
+    def rnd():
+        nonlocal state
+        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+        return state
+    for _ in range(int(w * h * 0.38)):
+        px = x0 + rnd() % max(1, x1 - x0 - 14)
+        py = y0 + rnd() % max(1, y1 - y0 - 2)
+        ln = 8 + rnd() % 9
+        i = (py * cv.w + px) * 3
+        r, g, b = cv.px[i], cv.px[i + 1], cv.px[i + 2]
+        dl = (rnd() % 17) - 8
+        col = (min(255, max(0, r + dl)), min(255, max(0, g + dl)),
+               min(255, max(0, b + dl)))
+        for k in range(ln):
+            cv.blend(px + k, py, col, 30)
+    # natural warm light from top-left, cool shade at the base
+    for j in range(max(1, (y1 - y0) // 3)):
+        a = 24 - j * 24 // max(1, (y1 - y0) // 3)
+        for xx in range(x0, x1):
+            cv.blend(xx, y0 + j, (255, 246, 220), a)
+    for j in range(max(1, (y1 - y0) // 4)):
+        a = j * 26 // max(1, (y1 - y0) // 4)
+        for xx in range(x0, x1):
+            cv.blend(xx, y1 - 1 - j, (18, 24, 46), a)
+    # very gentle corner vignette for cinematic depth
+    vw = max(6, (x1 - x0) // 7)
+    vh = max(4, (y1 - y0) // 4)
+    for j in range(vh):
+        a = (vh - j) * 20 // vh
+        for k in range(vw):
+            aa = a * (vw - k) // vw
+            cv.blend(x0 + k, y0 + j, (12, 16, 34), aa)
+            cv.blend(x1 - 1 - k, y0 + j, (12, 16, 34), aa)
+            cv.blend(x0 + k, y1 - 1 - j, (12, 16, 34), aa)
+            cv.blend(x1 - 1 - k, y1 - 1 - j, (12, 16, 34), aa)
+
 def sun(cv, cx, cy, r, color=(250, 205, 90)):
     cv.circle(S(cx), S(cy), S(r), color)
     cv.circle(S(cx), S(cy), S(r * 0.7), (255, 230, 150))
@@ -353,6 +397,16 @@ def waves(cv, x, y, w, rows, color=(240, 248, 255)):
             cv.line(S(xx), S(yy), S(xx + 9), S(yy - 2), color, S(1.5))
             cv.line(S(xx + 9), S(yy - 2), S(xx + 18), S(yy), color,
                     S(1.5))
+
+def figure(cv, cx, cy, s, color):
+    # simple standing-person silhouette for foreground storytelling
+    cv.circle(S(cx), S(cy - s * 0.62), S(s * 0.16), color)
+    cv.rect(S(cx - s * 0.13), S(cy - s * 0.46), S(s * 0.26),
+            S(s * 0.52), color)
+    cv.line(S(cx - s * 0.08), S(cy + s * 0.06), S(cx - s * 0.10),
+            S(cy + s * 0.42), color, S(1.6))
+    cv.line(S(cx + s * 0.08), S(cy + s * 0.06), S(cx + s * 0.10),
+            S(cy + s * 0.42), color, S(1.6))
 
 def scene_taiwan(cv, x, y, w, h):
     scene_frame(cv, x, y, w, h, (120, 175, 225), (215, 235, 245))
@@ -424,6 +478,28 @@ def scene_taiwan(cv, x, y, w, h):
             S(y + h * 0.56), (200, 60, 55), S(2))
     draw_text(cv, "SANSB", 11, S(x + w * 0.38), S(y + h * 0.06),
               "53.7%", (168, 40, 34), "center")
+    # foreground: ballot box and a queue of voters
+    qx, qy = x + w * 0.70, y + h * 0.80
+    cv.rect(S(qx), S(qy), S(w * 0.07), S(h * 0.13), (250, 250, 248))
+    cv.rect(S(qx), S(qy), S(w * 0.07), S(h * 0.025), (40, 70, 160))
+    cv.rect(S(qx + w * 0.028), S(qy - h * 0.05), S(w * 0.016),
+            S(h * 0.05), (255, 255, 255))
+    for k in range(4):
+        figure(cv, x + w * (0.815 + k * 0.045), y + h * 0.855,
+               h * 0.16, (52, 58, 84) if k % 2 else (84, 62, 58))
+    # polling booths with curtains and campaign posters (midground)
+    for k in range(3):
+        bx2 = x + w * (0.06 + k * 0.11)
+        by2 = y + h * 0.66
+        cv.rect(S(bx2), S(by2), S(w * 0.09), S(h * 0.20), (238, 236, 228))
+        cv.rect(S(bx2), S(by2), S(w * 0.09), S(h * 0.04), (40, 70, 160))
+        cv.rect(S(bx2 + w * 0.015), S(by2 + h * 0.05), S(w * 0.06),
+                S(h * 0.10), (120, 140, 190))
+    for k, pc in enumerate([(200, 60, 55), (40, 110, 70), (230, 170, 60)]):
+        px2 = x + w * (0.44 + k * 0.07)
+        cv.rect(S(px2), S(y + h * 0.62), S(w * 0.055), S(h * 0.14), pc)
+        cv.rect(S(px2 + 2), S(y + h * 0.64), S(w * 0.04), S(h * 0.03),
+                (255, 255, 255))
 
 def scene_kunar(cv, x, y, w, h):
     scene_frame(cv, x, y, w, h, (235, 210, 170), (250, 240, 215))
@@ -490,6 +566,33 @@ def scene_kunar(cv, x, y, w, h):
               "SCHOOL", (255, 255, 255), "center")
     draw_text(cv, "SANSB", 10, S(x + w * 0.5), S(y + h * 0.97),
               "10 DEAD · 110 HURT", (120, 40, 30), "center")
+    # foreground: rescue workers carrying a stretcher (respectful)
+    sx2, sy2 = x + w * 0.60, y + h * 0.82
+    cv.rect(S(sx2), S(sy2), S(w * 0.13), S(3), (120, 90, 60))
+    cv.rect(S(sx2 + w * 0.02), S(sy2 - h * 0.035), S(w * 0.09),
+            S(h * 0.035), (200, 170, 140))
+    figure(cv, sx2 - w * 0.012, sy2 + h * 0.02, h * 0.15, (90, 70, 50))
+    figure(cv, sx2 + w * 0.145, sy2 + h * 0.02, h * 0.15, (70, 80, 70))
+    cv.circle(S(sx2 - w * 0.012), S(sy2 - h * 0.055), S(2.6),
+              (245, 245, 245))
+    cv.circle(S(sx2 + w * 0.145), S(sy2 - h * 0.055), S(2.6),
+              (245, 245, 245))
+    # cracked school wall, dust haze and a second rescue vehicle
+    for k in range(4):
+        cx2 = x + w * (0.30 + k * 0.05)
+        cv.line(S(cx2), S(y + h * 0.52), S(cx2 + w * 0.02),
+                S(y + h * 0.66), (120, 105, 85), S(1.4))
+        cv.line(S(cx2 + w * 0.02), S(y + h * 0.66), S(cx2 - w * 0.005),
+                S(y + h * 0.74), (120, 105, 85), S(1.4))
+    for k in range(3):
+        cv.ellipse(S(x + w * (0.55 + k * 0.10)), S(y + h * 0.60),
+                   S(13), S(5), (196, 182, 158))
+    vx, vy = x + w * 0.82, y + h * 0.80
+    cv.rect(S(vx), S(vy), S(w * 0.13), S(h * 0.09), (240, 240, 240))
+    cv.rect(S(vx + w * 0.05), S(vy + h * 0.02), S(3), S(h * 0.05),
+            (200, 50, 45))
+    cv.circle(S(vx + w * 0.03), S(vy + h * 0.09), S(3), (40, 40, 40))
+    cv.circle(S(vx + w * 0.10), S(vy + h * 0.09), S(3), (40, 40, 40))
 
 def scene_drones(cv, x, y, w, h):
     scene_frame(cv, x, y, w, h, (22, 30, 58), (58, 74, 110))
@@ -550,8 +653,24 @@ def scene_drones(cv, x, y, w, h):
                       (255, 170, 80))
     for px2, py2 in [(0.08, 0.42), (0.90, 0.50), (0.48, 0.55)]:
         drone(cv, x + w * px2, y + h * py2, 3.5, (10, 12, 20))
-    draw_text(cv, "SANSB", 11, S(x + w * 0.5), S(y + h * 0.10),
-              "1,246 CLAIMED", (255, 214, 120), "center")
+    # denser swarm wave so the sky reads as a mass raid, rank-1 style
+    for i in range(16):
+        px3 = 0.05 + (i * 0.061) % 0.92
+        py3 = 0.30 + (i * 0.037) % 0.30
+        drone(cv, x + w * px3, y + h * py3, 2.6, (10, 12, 20))
+    # drone light trails and a distant second skyline glow
+    for k in range(6):
+        tx2 = x + w * (0.10 + k * 0.15)
+        ty2 = y + h * (0.34 + (k % 3) * 0.10)
+        cv.line(S(tx2), S(ty2), S(tx2 + w * 0.07), S(ty2 - h * 0.04),
+                (255, 190, 110), S(1.2))
+    for k in range(10):
+        cv.circle(S(x + w * (0.04 + k * 0.10)), S(y + h * 0.60), S(1.4),
+                  (255, 214, 130))
+    # big claimed-count banner across the top, own composition
+    cv.rect(S(x), S(y), S(w), S(16), (10, 14, 34))
+    draw_text(cv, "SANSB", 12, S(x + w * 0.5), S(y + 2),
+              "1,246 DRONES CLAIMED", (255, 214, 120), "center")
 
 def scene_victoria(cv, x, y, w, h):
     scene_frame(cv, x, y, w, h, (150, 195, 235), (225, 240, 250))
@@ -623,6 +742,27 @@ def scene_crete(cv, x, y, w, h):
         person(cv, x + w * (0.64 + i * 0.05), y + h * 0.76, 5,
                (240, 160, 60))
     waves(cv, x + 4, y + h * 0.92, w - 8, 2)
+    # headland with lighthouse (background layer) and a life raft
+    cv.poly([(S(x), S(y + h * 0.52)), (S(x + w * 0.22), S(y + h * 0.38)),
+             (S(x + w * 0.34), S(y + h * 0.52))], (96, 110, 88))
+    cv.rect(S(x + w * 0.20), S(y + h * 0.30), S(5), S(h * 0.12),
+            (240, 240, 238))
+    cv.rect(S(x + w * 0.20), S(y + h * 0.33), S(5), S(h * 0.03),
+            (200, 60, 55))
+    cv.circle(S(x + w * 0.20 + 2), S(y + h * 0.29), S(2.4),
+              (255, 230, 150))
+    cv.ellipse(S(x + w * 0.78), S(y + h * 0.72), S(10), S(4),
+               (240, 120, 60))
+    cv.ellipse(S(x + w * 0.78), S(y + h * 0.71), S(6), S(2.4),
+               (250, 200, 160))
+    # foreground wave crests and foam for depth
+    for k in range(7):
+        wx = x + w * (0.06 + k * 0.14)
+        wy = y + h * (0.80 + (k % 3) * 0.05)
+        cv.line(S(wx), S(wy), S(wx + w * 0.09), S(wy - h * 0.03),
+                (235, 248, 252), S(1.6))
+        cv.line(S(wx + w * 0.09), S(wy - h * 0.03), S(wx + w * 0.17),
+                S(wy), (235, 248, 252), S(1.6))
     draw_text(cv, "SANSB", 9, S(x + w * 0.5), S(y + h * 0.97),
               "~1,000 RESCUED", (255, 255, 255), "center")
 
@@ -679,6 +819,20 @@ def scene_saudi(cv, x, y, w, h):
     for k in range(4):
         cv.circle(S(fx + 6 + k * 5), S(fy + 8 + k * 7), S(1.5),
                   (255, 190, 100))
+    # radar truck and dune foreground
+    cv.poly([(S(x), S(y + h * 0.92)), (S(x + w * 0.30), S(y + h * 0.84)),
+             (S(x + w * 0.55), S(y + h * 0.92))], (196, 164, 110))
+    cv.poly([(S(x + w * 0.50), S(y + h * 0.92)),
+             (S(x + w * 0.78), S(y + h * 0.85)),
+             (S(x + w), S(y + h * 0.92))], (186, 152, 100))
+    tx3, ty3 = x + w * 0.62, y + h * 0.80
+    cv.rect(S(tx3), S(ty3), S(w * 0.16), S(h * 0.08), (90, 100, 80))
+    cv.line(S(tx3 + w * 0.08), S(ty3), S(tx3 + w * 0.08),
+            S(ty3 - h * 0.10), (60, 66, 56), S(2))
+    cv.ellipse(S(tx3 + w * 0.08), S(ty3 - h * 0.12), S(8), S(3.4),
+               (120, 130, 110))
+    cv.circle(S(tx3 + w * 0.03), S(ty3 + h * 0.08), S(3), (40, 40, 40))
+    cv.circle(S(tx3 + w * 0.13), S(ty3 + h * 0.08), S(3), (40, 40, 40))
     draw_text(cv, "SANSB", 9, S(x + w * 0.5), S(y + h * 0.97),
               "INTERCEPTED", (255, 255, 255), "center")
 
@@ -725,6 +879,20 @@ def scene_myanmar(cv, x, y, w, h):
         cv.ellipse(S(x + w * (0.16 + k * 0.006)),
                    S(y + h * (0.42 - k * 0.06)), S(6 + k * 2),
                    S(4 + k * 1.2), (140, 137, 133))
+    # market stalls and wedding bunting in the foreground
+    for k in range(3):
+        sx3 = x + w * (0.06 + k * 0.30)
+        cv.rect(S(sx3), S(y + h * 0.80), S(w * 0.20), S(h * 0.10),
+                (170, 130, 90))
+        cv.poly([(S(sx3 - 3), S(y + h * 0.80)),
+                 (S(sx3 + w * 0.10), S(y + h * 0.72)),
+                 (S(sx3 + w * 0.20 + 3), S(y + h * 0.80))],
+                (190, 90, 70) if k % 2 else (90, 130, 110))
+    for k in range(9):
+        bx3 = x + w * (0.08 + k * 0.105)
+        cv.poly([(S(bx3), S(y + h * 0.60)), (S(bx3 + 6), S(y + h * 0.60)),
+                 (S(bx3 + 3), S(y + h * 0.66))],
+                [(220, 90, 80), (240, 190, 80), (90, 160, 200)][k % 3])
     draw_text(cv, "SANSB", 9, S(x + w * 0.5), S(y + h * 0.97),
               "21 + 9 DEAD", (120, 40, 30), "center")
 
@@ -771,6 +939,19 @@ def scene_quake(cv, x, y, w, h):
             S(h * 0.05), (170, 50, 45))
     cv.circle(S(cx3 + w * 0.03), S(cy3 + h * 0.07), S(3), (30, 30, 30))
     cv.circle(S(cx3 + w * 0.11), S(cy3 + h * 0.07), S(3), (30, 30, 30))
+    # cracked road foreground and a leaning utility pole
+    cv.poly([(S(x), S(y + h * 0.88)), (S(x + w), S(y + h * 0.88)),
+             (S(x + w), S(y + h)), (S(x), S(y + h))], (96, 96, 102))
+    for k in range(4):
+        cx3 = x + w * (0.12 + k * 0.22)
+        cv.line(S(cx3), S(y + h * 0.90), S(cx3 + w * 0.06),
+                S(y + h * 0.95), (50, 50, 56), S(1.6))
+        cv.line(S(cx3 + w * 0.06), S(y + h * 0.95), S(cx3 + w * 0.03),
+                S(y + h * 0.99), (50, 50, 56), S(1.6))
+    cv.line(S(x + w * 0.86), S(y + h * 0.88), S(x + w * 0.90),
+            S(y + h * 0.52), (80, 70, 60), S(2.4))
+    cv.line(S(x + w * 0.865), S(y + h * 0.56), S(x + w * 0.93),
+            S(y + h * 0.54), (80, 70, 60), S(1.8))
     draw_text(cv, "SANSB", 10, S(x + w * 0.5), S(y + h * 0.97),
               "M5.0 · 17:30 UTC", (255, 255, 255), "center")
 
@@ -817,6 +998,10 @@ def scene_football(cv, x, y, w, h):
                 (240, 240, 240), S(1.5))
         cv.rect(S(fx3), S(y + h * 0.20), S(7), S(5),
                 (220, 60, 60) if k % 2 else (245, 245, 245))
+    for k in range(26):
+        cv.circle(S(x + w * (0.05 + (k * 31) % 90 / 100)),
+                  S(y + h * (0.28 + (k * 19) % 14 / 100)), S(1.3),
+                  (245, 240, 225) if k % 3 else (255, 200, 190))
     draw_text(cv, "SANSB", 11, S(x + w * 0.5), S(y + h * 0.97),
               "4 - 0", (255, 255, 255), "center")
 
@@ -855,6 +1040,10 @@ def scene_rial(cv, x, y, w, h):
     for i, px3 in enumerate([0.34, 0.42, 0.50]):
         person(cv, x + w * px3, y + h * 0.90, 7,
                [(70, 70, 90), (120, 80, 60), (60, 100, 80)][i])
+    # queue of customers at the money changer
+    for k in range(3):
+        figure(cv, x + w * (0.74 + k * 0.08), y + h * 0.88, h * 0.16,
+               (70, 74, 96) if k % 2 else (110, 84, 70))
     draw_text(cv, "SANSB", 9, S(x + w * 0.5), S(y + h * 0.97),
               "~2.99M RIALS / $", (140, 50, 35), "center")
 
@@ -903,6 +1092,10 @@ def scene_parade(cv, x, y, w, h):
                    col4)
         cv.line(S(x + w * bx4), S(y + h * by4 + br4 * 1.2),
                 S(x + w * bx4), S(y + h * 0.85), (90, 90, 100), S(1))
+    # crowd silhouettes lining the street
+    for k in range(7):
+        figure(cv, x + w * (0.06 + k * 0.145), y + h * 0.90, h * 0.15,
+               (58, 64, 92) if k % 2 else (96, 70, 66))
     draw_text(cv, "SANSB", 10, S(x + w * 0.5), S(y + h * 0.97),
               "100th · SATURDAY", (255, 255, 255), "center")
 
@@ -941,6 +1134,11 @@ def scene_stadium(cv, x, y, w, h):
                 S(y + h * 0.56), (255, 255, 255), S(2))
     draw_text(cv, "SANSB", 10, S(x + w * 0.5), S(y + h * 0.97),
               "3 - 0 · 6TH", (255, 255, 255), "center")
+    # crowd texture in the stands
+    for k in range(26):
+        cv.circle(S(x + w * (0.05 + (k * 29) % 90 / 100)),
+                  S(y + h * (0.30 + (k * 17) % 14 / 100)), S(1.3),
+                  (240, 235, 220) if k % 3 else (200, 210, 240))
 
 
 def scene_fire(cv, x, y, w, h):
@@ -981,6 +1179,30 @@ def scene_fire(cv, x, y, w, h):
     cv.circle(S(tx6 + w * 0.19), S(ty6 + h * 0.12), S(3.5), (30, 30, 30))
     draw_text(cv, "SANSB", 9, S(x + w * 0.5), S(y + h * 0.97),
               "15,000 HA BURNED", (255, 240, 210), "center")
+    # fire truck silhouette and burnt trunks in the foreground
+    fx2, fy2 = x + w * 0.08, y + h * 0.78
+    cv.rect(S(fx2), S(fy2), S(w * 0.20), S(h * 0.10), (170, 50, 40))
+    cv.rect(S(fx2 + w * 0.20), S(fy2 + h * 0.02), S(w * 0.06),
+            S(h * 0.08), (150, 44, 36))
+    cv.line(S(fx2 + w * 0.04), S(fy2), S(fx2 + w * 0.16),
+            S(fy2 - h * 0.06), (200, 200, 205), S(2))
+    cv.circle(S(fx2 + w * 0.05), S(fy2 + h * 0.10), S(3.4), (30, 30, 30))
+    cv.circle(S(fx2 + w * 0.22), S(fy2 + h * 0.10), S(3.4), (30, 30, 30))
+    for k in range(3):
+        tx4 = x + w * (0.78 + k * 0.07)
+        cv.line(S(tx4), S(y + h * 0.92), S(tx4 + 2), S(y + h * 0.62),
+                (40, 34, 30), S(2.4))
+        cv.line(S(tx4 + 1), S(y + h * 0.72), S(tx4 - 6),
+                S(y + h * 0.64), (40, 34, 30), S(1.6))
+    # rising smoke column and ember sparks above the treeline
+    for k in range(4):
+        cv.ellipse(S(x + w * (0.62 + k * 0.05)),
+                   S(y + h * (0.30 - k * 0.07)), S(9 - k), S(5),
+                   (96, 92, 96))
+    for k in range(8):
+        cv.circle(S(x + w * (0.30 + (k * 37) % 40 / 100)),
+                  S(y + h * (0.55 - (k * 13) % 25 / 100)), S(1.1),
+                  (255, 190, 90))
 
 
 SCENES = {
@@ -1068,21 +1290,23 @@ def hero_card(cv, st, x, y, w, h):
     if utc:
         draw_text(cv, "SANS", 7.5, S(x + w - 8), S(y + 7),
                   utc + " UTC", GREY, "right")
-    sh = 92
+    sh = 80
     SCENES[scene](cv, x + 6, y + 22, w - 12, sh)
+    painterly(cv, x + 6, y + 22, w - 12, sh, st[0] * 31 + 7)
     ty = y + 22 + sh + 6
     n = draw_wrapped(cv, "SERIF", 13.5, S(x + 8), S(ty), head, INK,
                      w - 16, leading=16, max_lines=3)
     ty += n * 16 + 2
-    n = draw_wrapped(cv, "SANS", 8.5, S(x + 8), S(ty), summ,
-                     (40, 44, 58), w - 16, leading=11, max_lines=3)
-    ty += n * 11 + 3
-    draw_text(cv, "SANSB", 7.5, S(x + 8), S(ty), "WHY IT MATTERS", GOLD)
-    ty += 10
-    draw_wrapped(cv, "SANS", 8, S(x + 8), S(ty), why, (40, 44, 58),
-                 w - 16, leading=10.5, max_lines=2)
+    n = draw_wrapped(cv, "SANSB", 9.5, S(x + 8), S(ty), summ,
+                     (78, 84, 102), w - 16, leading=12, max_lines=3)
+    ty += n * 12 + 3
+    draw_text(cv, "SANSB", 8, S(x + 8), S(ty), "WHY IT MATTERS", GOLD)
+    ty += 11
+    draw_wrapped(cv, "SANSB", 9, S(x + 8), S(ty), why, (78, 84, 102),
+                 w - 16, leading=11.5, max_lines=2)
     badge(cv, x + 8, y + h - 16, bdg)
-    draw_text(cv, "SANS", 7.5, S(x + w - 8), S(y + h - 14), src, GREY,
+    draw_text(cv, "SANSB", 8, S(x + w - 8), S(y + h - 14), src,
+              (58, 64, 84),
               "right")
 
 def grid_card(cv, st, x, y, w, h):
@@ -1094,14 +1318,16 @@ def grid_card(cv, st, x, y, w, h):
               "%d · %s" % (num, REGION_SHORT[reg]), col)
     sh = 48
     SCENES[scene](cv, x + 5, y + 17, w - 10, sh)
+    painterly(cv, x + 5, y + 17, w - 10, sh, st[0] * 31 + 7)
     ty = y + 17 + sh + 5
     n = draw_wrapped(cv, "SERIF", 10.5, S(x + 6), S(ty), head, INK,
                      w - 12, leading=12.5, max_lines=3)
     ty += n * 12.5 + 1
-    draw_wrapped(cv, "SANS", 7.5, S(x + 6), S(ty), summ, (40, 44, 58),
-                 w - 12, leading=10, max_lines=2)
+    draw_wrapped(cv, "SANSB", 8.5, S(x + 6), S(ty), summ, (78, 84, 102),
+                 w - 12, leading=11, max_lines=2)
     badge(cv, x + 6, y + h - 14, bdg)
-    draw_text(cv, "SANS", 7, S(x + w - 6), S(y + h - 12), src, GREY,
+    draw_text(cv, "SANSB", 7.5, S(x + w - 6), S(y + h - 12), src,
+              (58, 64, 84),
               "right")
 
 def main():
@@ -1211,28 +1437,28 @@ def main():
     for i, st in enumerate(also):
         r, c = i % rows, i // rows
         x = ax + c * col_w
-        yy = by + 15 + r * 9.2
+        yy = by + 15 + r * 9.6
         col = REGION_COLORS[st[1]]
-        draw_text(cv, "SANSB", 7, S(x), S(yy), str(st[0]), col)
+        draw_text(cv, "SANSB", 7.5, S(x), S(yy), str(st[0]), col)
         head = st[3]
-        if len(head) > 36:
-            head = head[:34].rsplit(" ", 1)[0] + "…"
-        draw_text(cv, "SANS", 7, S(x + 16), S(yy), head, INK)
+        if len(head) > 34:
+            head = head[:32].rsplit(" ", 1)[0] + "…"
+        draw_text(cv, "SANSB", 7.5, S(x + 17), S(yy), head, INK)
 
     # date check + footer
     dy = by + 14 + map_h + 14
-    cv.rect(S(MX), S(dy), S(CW), S(52), (250, 240, 232))
+    cv.rect(S(MX), S(dy), S(CW), S(56), (250, 240, 232))
     cv.line(S(MX), S(dy), S(W - MX), S(dy), RED, S(2))
-    cv.line(S(MX), S(dy + 52), S(W - MX), S(dy + 52), RED, S(2))
+    cv.line(S(MX), S(dy + 56), S(W - MX), S(dy + 56), RED, S(2))
     draw_text(cv, "SANSB", 9.5, S(MX + 8), S(dy + 4),
               "DATE CHECK — NOT SATURDAY NEWS", RED)
     dc_w = CW / 2
     for i, item in enumerate(DATECHECK):
         r, c = i % 4, i // 4
-        draw_text(cv, "SANS", 7.5, S(MX + 8 + c * dc_w),
-                  S(dy + 19 + r * 9), "✗ " + item, (90, 40, 35))
+        draw_text(cv, "SANSB", 8, S(MX + 8 + c * dc_w),
+                  S(dy + 20 + r * 9.5), "✗ " + item, (90, 40, 35))
 
-    fy = dy + 62
+    fy = dy + 66
     draw_text(cv, "SANS", 7.5, S(MX), S(fy),
               "All stories happened or were first reported on "
               "Saturday 28 November 2026. REPORTED = 27 Nov event, "
